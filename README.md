@@ -1,52 +1,43 @@
-# AIMeCHA: Stochastic Cost Modeling & Real Options Analysis for Municipal Sewerage Infrastructure
+# Stochastic Cost Modeling and Real Options Analysis for Municipal Sewerage Infrastructure Development
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Streamlit](https://img.shields.io/badge/streamlit-1.32%2B-red.svg)](https://streamlit.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.22899515-blue)](https://doi.org/10.5281/zenodo.22899515)
+[![Streamlit App](https://img.shields.io/badge/Streamlit-AIMeCHA%20ROA%20Engine-FF4B4B)](https://aimecha-stochastic-infrastructure-engine-vapprslccx8uhknf2g5mb.streamlit.app/)
 
-> **Based on the research paper by EUR ING Tc. Hazwan B. Hosdi** (Planning and Engineering Department - CADCS, Indah Water Konsortium (IWK) Sdn Bhd / WorldQuant University).
+Companion repository and documentation for the research paper:
 
----
+> **Stochastic Cost Modeling and Real Options Analysis for Municipal Sewerage Infrastructure Development: Mitigating Unforeseen Budget Overruns**  
+> **Author:** EUR ING Tc. Hazwan B. Hosdi
 
-## 📖 Overview
+## Overview
 
-Traditional municipal sewerage infrastructure development relies heavily on deterministic Bills of Quantities (BQ) and static capital expenditure (CapEx) estimations. Despite comprehensive upfront calculations, urban development projects routinely suffer from systemic budget overruns—commonly termed **"budget bursts"**—during project execution and operational handover.
+Traditional municipal sewerage infrastructure budgets typically rely on deterministic Bills of Quantities (BQ) paired with a flat 10% static contingency buffer. However, subterranean sewerage works—including deep trenching, gravity sewers, force mains, manholes, pumping stations, and sewage treatment plants (STPs)—face asymmetric subsurface and market risks that frequently trigger budget breaches before operational handover.
 
-**AIMeCHA** bridges financial engineering and civil infrastructure management by replacing arbitrary percentage buffers (such as flat 10% contingency rules) with:
-1. **Itô Stochastic Differential Equations (SDE)** modeling cost evolution driven by expected operational drift and subterranean shock volatility.
-2. **Real Options Analysis (ROA)** adapted from the Black-Scholes-Merton framework to price contingency tranches and manage project flexibilities.
+This repository supports a continuous-time quantitative framework combining financial engineering and civil infrastructure risk analysis:
 
----
+* **Estimate at Completion (EAC) Diffusion:** Models total forecasted project cost ($C_t = S_t + K_t$) as a Geometric Brownian Motion (GBM) to capture bidirectional cost-forecast revisions alongside non-decreasing sunk expenditure ($S_t$).
+* **First-Passage (Running-Maximum) Breach Risk:** Derives the exact probability of breaching a static budget ceiling at any point over a finite construction horizon $[0, T]$ via the reflection principle for drifted Brownian motion, distinguishing interim burst risk from terminal handover exceedance.
+* **Real Options Analysis (ROA) Contingency Benchmark:** Formulates a certainty-equivalent ROA benchmark with value-matching and smooth-pasting free-boundary conditions to evaluate volatility-adjusted contingency thresholds.
 
-## 📐 Mathematical Formulation
+## Interactive App & Archive
 
-### 1. Baseline CapEx ($C_0$)
-Defined deterministically via approved engineering quantities ($q_i$) and fixed unit rates ($p_i$):
-$$C_0 = \sum_{i=1}^{n} q_i \cdot p_i$$
+* **Interactive Streamlit App (AIMeCHA Stochastic Risk & ROA Engine):** [https://aimecha-stochastic-infrastructure-engine-vapprslccx8uhknf2g5mb.streamlit.app/](https://aimecha-stochastic-infrastructure-engine-vapprslccx8uhknf2g5mb.streamlit.app/)
+* **Zenodo Archive:** [https://doi.org/10.5281/zenodo.22899515](https://doi.org/10.5281/zenodo.22899515)
 
-### 2. Stochastic Cost Evolution (Itô Diffusion Process)
-Governs instantaneous cost evolution via geometric Brownian motion:
-$$dC_t = \mu C_t \, dt + \sigma C_t \, dW_t$$
-*(where $\mu$ is expected operational drift, $\sigma$ is subterranean shock volatility, and $W_t$ is a Wiener process).*
+## Benchmark Summary ($C_0 = \text{RM } 5,000,000$; $T = 1.5\text{ yrs}$; $\alpha = 10\%$)
 
-### 3. Probability of a Budget Burst ($\mathbb{P}_{\text{burst}}$)
-Formulated using the standard normal cumulative distribution function ($\Phi$) against a static risk ceiling ($C_{\text{ceiling}} = (1 + \alpha)C_0$):
-$$\mathbb{P}_{\text{burst}} = 1 - \Phi\left( \frac{\ln(1 + \alpha) - \left( \mu - \frac{1}{2}\sigma^2 \right) T}{\sigma \sqrt{T}} \right)$$
+| Metric | Scenario A (Greenfield, $\sigma = 0.12, \mu = 0.04$) | Scenario B (Urban Infill, $\sigma = 0.24, \mu = 0.06$) |
+| :--- | :---: | :---: |
+| Terminal Exceedance Prob. ($P_{\text{term}}$) | 37.69% | 43.45% |
+| First-Passage Burst Prob. ($P_{\text{burst}}$) | 62.81% | 78.31% |
+| ROA Characteristic Root ($\beta$) | 1.729 | 1.368 |
+| Scaled ROA Threshold ($C^*$) | RM 5,080,000 ($1.016\,C_0$) | RM 7,970,000 ($1.594\,C_0$) |
+| Implied ROA Markup ($\alpha_{\text{ROA}}$) | 1.6% (RM 80,000) | 59.4% (RM 2,970,000) |
 
----
+## Data & Confidentiality Note
 
-## 🚀 Quickstart & Installation
+All numerical case-study inputs in this repository, the manuscript, and the companion Streamlit application are illustrative synthetic benchmarks created for reproducibility and methodological demonstration. No confidential or proprietary employer data or internal project records are included.
 
-To run the interactive Streamlit application locally, follow these steps:
+## Author
 
-### Prerequisites
-* Python 3.10 or higher
-* pip package manager
-
-### 1. Clone the Repository & Setup Environment
-```bash
-git clone [https://github.com/your-username/aimecha-sewerage-cost-model.git](https://github.com/your-username/aimecha-sewerage-cost-model.git)
-cd aimecha-sewerage-cost-model
-
-python -m venv venv
-source venv/bin/activate  # On Windows use: venv\Scripts\activate
+**EUR ING Tc. Hazwan B. Hosdi**  
+GitHub: [https://github.com/EUR-ING-Tc-HazwanHosdi](https://github.com/EUR-ING-Tc-HazwanHosdi)
