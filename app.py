@@ -1,231 +1,207 @@
-import matplotlib.pyplot as plt
+import math
 import numpy as np
-import scipy.stats as stats
+import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
+from scipy.stats import norm
 
-# Page Configuration
 st.set_page_config(
     page_title="AIMeCHA: Stochastic Cost & ROA Engine",
     page_icon="🏗️",
     layout="wide",
 )
 
-# App Header
-st.title(
-    "🏗️ AIMeCHA: Municipal Sewerage Infrastructure Stochastic Risk & ROA Engine"
-)
-st.markdown(
-    "*Interactive decision support tool bridging Itô diffusion cost modeling"
-    " and Real Options Analysis (ROA) for Indah Water Konsortium (IWK) / CADCS"
-    " workflows.*"
-)
-st.markdown("---")
-
-# Sidebar Controls for Inputs
-st.sidebar.header("🎛️ Simulation Parameters")
-
-C0 = st.sidebar.number_input(
-    "Baseline CapEx ($C_0$ in RM)",
-    min_value=500000.0,
-    max_value=100000000.0,
-    value=5000000.0,
-    step=500000.0,
-)
-alpha_static = st.sidebar.slider(
-    r"Traditional Contingency Markup ($\alpha$)",
-    min_value=0.01,
-    max_value=0.30,
-    value=0.10,
-    step=0.01,
-)
-T = st.sidebar.slider(
-    "Project Completion Horizon ($T$ in Years)",
-    min_value=0.5,
-    max_value=5.0,
-    value=1.5,
-    step=0.25,
-)
-mu = st.sidebar.slider(
-    "Operational Cost Drift ($\mu$)",
-    min_value=0.0,
-    max_value=0.15,
-    value=0.05,
-    step=0.01,
-)
-sigma = st.sidebar.slider(
-    "Subterranean Volatility ($\sigma$)",
-    min_value=0.05,
-    max_value=0.40,
-    value=0.20,
-    step=0.01,
-)
-r = st.sidebar.slider(
-    "Risk-Free Rate ($r$)",
-    min_value=0.01,
-    max_value=0.08,
-    value=0.035,
-    step=0.005,
-)
-delta = st.sidebar.slider(
-    "Service Yield / Cash-Flow Rate ($\delta$)",
-    min_value=0.0,
-    max_value=0.06,
-    value=0.02,
-    step=0.005,
+st.title("AIMeCHA: Municipal Sewerage Infrastructure Stochastic Risk & ROA Engine")
+st.caption(
+    "Interactive decision-support prototype modeling Estimate at Completion (EAC) diffusion, "
+    "first-passage budget-ceiling breaches, and Real Options contingency benchmarks."
 )
 
-# --- Core Calculations ---
-C_ceiling = (1 + alpha_static) * C0
+# --- Sidebar: Presets & Parameters ---
+st.sidebar.header("Simulation Parameters")
 
-# 1. Budget Burst Probability Calculation
-numerator_k = np.log(1 + alpha_static) - (mu - 0.5 * (sigma**2)) * T
-denominator_k = sigma * np.sqrt(T)
-k = numerator_k / denominator_k
-p_burst = 1 - stats.norm.cdf(k)
+preset = st.sidebar.radio(
+    "Quick Scenario Preset",
+    ["Custom", "Scenario A: Greenfield (σ = 0.12)", "Scenario B: Urban Infill (σ = 0.24)"],
+    index=0,
+)
 
-# 2. Real Options Analysis (ROA) Critical Threshold Calculation
-discriminant = ((r - delta) / (sigma**2) - 0.5) ** 2 + (2 * r) / (sigma**2)
-beta = 0.5 - (r - delta) / (sigma**2) + np.sqrt(discriminant)
-if beta > 1:
-  C_star = (beta / (beta - 1)) * ((r - delta) / r) * C0
-  alpha_roA = max(0, (C_star - C0) / C0)
+defaults = {
+    "c0": 5_000_000.0,
+    "alpha": 0.10,
+    "T": 1.50,
+    "mu": 0.05,
+    "sigma": 0.20,
+    "r": 0.035,
+    "delta": 0.020,
+}
+
+if preset == "Scenario A: Greenfield (σ = 0.12)":
+    defaults.update({"mu": 0.04, "sigma": 0.12, "r": 0.035, "delta": 0.020})
+elif preset == "Scenario B: Urban Infill (σ = 0.24)":
+    defaults.update({"mu": 0.06, "sigma": 0.24, "r": 0.035, "delta": 0.020})
+
+c0 = st.sidebar.number_input("Baseline BQ CapEx, C₀ (RM)", min_value=100_000.0, value=defaults["c0"], step=250_000.0)
+alpha = st.sidebar.slider("Static Contingency Markup, α", min_value=0.0, max_value=0.50, value=defaults["alpha"], step=0.01)
+T = st.sidebar.slider("Project Horizon, T (Years)", min_value=0.25, max_value=5.0, value=defaults["T"], step=0.25)
+mu = st.sidebar.slider("Expected EAC Drift, μ (/yr)", min_value=-0.05, max_value=0.20, value=defaults["mu"], step=0.005)
+sigma = st.sidebar.slider("Subterranean Volatility, σ (/yr)", min_value=0.02, max_value=0.60, value=defaults["sigma"], step=0.01)
+r = st.sidebar.slider("Risk-Free Rate, r (/yr)", min_value=0.005, max_value=0.12, value=defaults["r"], step=0.005)
+delta = st.sidebar.slider("Delay Opportunity Cost, δ (/yr)", min_value=0.001, max_value=0.10, value=defaults["delta"], step=0.005)
+
+n_paths = st.sidebar.select_slider("Monte Carlo Paths", options=[200, 500, 1000, 2000], value=500)
+n_steps = st.sidebar.select_slider("Time Steps", options=[60, 120, 180, 360], value=180)
+seed = st.sidebar.number_input("Random Seed", min_value=0, max_value=999_999, value=42, step=1)
+
+# --- Analytical Calculations ---
+c_ceiling = (1.0 + alpha) * c0
+b = math.log(1.0 + alpha) if (1.0 + alpha) > 0 else 0.0
+nu = mu - 0.5 * (sigma ** 2)
+sqrt_T = math.sqrt(T)
+vol_sqrt_T = sigma * sqrt_T
+
+z_term = (b - nu * T) / vol_sqrt_T
+p_term = float(1.0 - norm.cdf(z_term))
+
+# First-passage (running-maximum) probability via reflection principle
+z_first = (-b - nu * T) / vol_sqrt_T
+exp_arg = (2.0 * nu * b) / (sigma ** 2)
+# Guard against overflow in exp for extreme parameter combinations
+exp_term = math.exp(min(exp_arg, 50.0))
+p_first_passage = float(np.clip(p_term + exp_term * norm.cdf(z_first), 0.0, 1.0))
+
+# ROA characteristic root (positive root > 1 when delta > 0)
+drift_ratio = (r - delta) / (sigma ** 2)
+discriminant = max((drift_ratio - 0.5) ** 2 + (2.0 * r) / (sigma ** 2), 1e-9)
+beta = 0.5 - drift_ratio + math.sqrt(discriminant)
+
+if beta > 1.0:
+    # Scaled benchmark threshold from Section 6.3
+    c_star_scaled = (beta / (beta - 1.0)) * ((r - delta) / r) * c0
+    alpha_roa_scaled = max((c_star_scaled - c0) / c0, 0.0)
+    # Canonical unscaled Dixit-Pindyck upper-bound benchmark
+    c_star_unscaled = (beta / (beta - 1.0)) * c0
+    alpha_roa_unscaled = (c_star_unscaled - c0) / c0
 else:
-  alpha_roA = alpha_static  # fallback safety
+    c_star_scaled = c_ceiling
+    alpha_roa_scaled = alpha
+    c_star_unscaled = c_ceiling
+    alpha_roa_unscaled = alpha
 
-# --- Layout: Key Metrics Dashboard ---
+reserve_static = alpha * c0
+reserve_roa_scaled = alpha_roa_scaled * c0
+
+# --- Top KPI Row ---
 col1, col2, col3, col4 = st.columns(4)
+col1.metric("Baseline BQ (C₀)", f"RM {c0:,.0f}")
+col2.metric(f"Static Ceiling ({alpha*100:.1f}%)", f"RM {c_ceiling:,.0f}", f"+RM {reserve_static:,.0f} buffer")
+col3.metric("First-Passage Burst Prob.", f"{p_first_passage*100:.1f}%", f"Terminal: {p_term*100:.1f}%")
+col4.metric("ROA Scaled Benchmark", f"RM {c_star_scaled:,.0f}", f"Markup: {alpha_roa_scaled*100:.1f}% (β = {beta:.3f})")
 
-with col1:
-  st.metric(label="Baseline CapEx ($C_0$)", value=f"RM {C0:,.2f}")
-with col2:
-  st.metric(
-      label="Static Risk Ceiling",
-      value=f"RM {C_ceiling:,.2f}",
-      delta=f"{alpha_static*100:.1f}% Buffer",
-  )
-with col3:
-  st.metric(
-      label="Budget Burst Probability ($\mathbb{P}_{\text{burst}}$)",
-      value=f"{p_burst*100:.1f}%",
-      delta="High Risk" if p_burst > 0.3 else "Manageable Risk",
-      delta_color="inverse",
-  )
-with col4:
-  st.metric(
-      label=r"ROA Optimized Markup ($\alpha_{\text{ROA}}$)",
-      value=f"{alpha_roA*100:.1f}%",
-      delta=f"RM {C0*alpha_roA:,.2f}",
-  )
+# --- Monte Carlo Simulation of EAC Paths ---
+rng = np.random.default_rng(int(seed))
+dt = T / n_steps
+time_grid = np.linspace(0.0, T, n_steps + 1)
 
-st.markdown("---")
+shocks = rng.standard_normal((n_paths, n_steps))
+log_increments = nu * dt + sigma * math.sqrt(dt) * shocks
+log_paths = np.hstack([np.zeros((n_paths, 1)), np.cumsum(log_increments, axis=1)])
+eac_paths = c0 * np.exp(log_paths)
 
-# --- Monte Carlo Simulation Visualization ---
-st.subheader(
-    "📊 Stochastic Cost Evolution Paths vs. Static & ROA Risk Ceilings"
-)
+mean_path = np.mean(eac_paths, axis=0)
+p90_path = np.percentile(eac_paths, 90, axis=0)
+mc_first_passage = float(np.mean(np.max(eac_paths, axis=1) > c_ceiling))
 
-steps = int(T * 12)  # Monthly steps
-dt = T / steps
+fig = go.Figure()
 
-
-@st.cache_data
-def run_monte_carlo(C0, mu, sigma, T, steps, num_paths=100):
-  time_grid = np.linspace(0, T, steps + 1)
-  paths = np.zeros((num_paths, steps + 1))
-  paths[:, 0] = C0
-  for t in range(1, steps + 1):
-    z = np.random.standard_normal(num_paths)
-    paths[:, t] = paths[:, t - 1] * np.exp(
-        (mu - 0.5 * (sigma**2)) * dt + sigma * np.sqrt(dt) * z
+sample_count = min(n_paths, 60)
+for i in range(sample_count):
+    fig.add_trace(
+        go.Scatter(
+            x=time_grid,
+            y=eac_paths[i],
+            mode="lines",
+            line=dict(width=1, color="rgba(70, 130, 180, 0.18)"),
+            showlegend=(i == 0),
+            name="Sample EAC Paths",
+        )
     )
-  return time_grid, paths
 
-
-time_grid, sim_paths = run_monte_carlo(C0, mu, sigma, T, steps, num_paths=100)
-
-fig, ax = plt.subplots(figsize=(10, 5))
-for i in range(sim_paths.shape[0]):
-  ax.plot(time_grid, sim_paths[i], color="#1f77b4", alpha=0.15, linewidth=1)
-
-# Highlight mean path
-mean_path = np.mean(sim_paths, axis=0)
-ax.plot(
-    time_grid,
-    mean_path,
-    color="#ff7f0e",
-    linewidth=2.5,
-    label="Expected Cost Path (Mean)",
+fig.add_trace(
+    go.Scatter(
+        x=time_grid,
+        y=mean_path,
+        mode="lines",
+        line=dict(width=3, color="#E67E22"),
+        name="Mean EAC Trajectory",
+    )
+)
+fig.add_trace(
+    go.Scatter(
+        x=time_grid,
+        y=p90_path,
+        mode="lines",
+        line=dict(width=2, dash="dot", color="#8E44AD"),
+        name="90th Percentile Path",
+    )
+)
+fig.add_hline(
+    y=c_ceiling,
+    line_dash="dash",
+    line_color="#C0392B",
+    annotation_text=f"Static Ceiling: RM {c_ceiling:,.0f}",
+    annotation_position="top left",
+)
+fig.add_hline(
+    y=c_star_scaled,
+    line_dash="dashdot",
+    line_color="#1E8449",
+    annotation_text=f"ROA Scaled Threshold: RM {c_star_scaled:,.0f}",
+    annotation_position="bottom right",
 )
 
-# Horizontal Ceilings
-ax.axhline(
-    y=C_ceiling,
-    color="red",
-    linestyle="--",
-    linewidth=2,
-    label=f"Static Risk Ceiling (10%): RM {C_ceiling:,.0f}",
+fig.update_layout(
+    title="Simulated Estimate at Completion (EAC) Trajectories vs. Budget Thresholds",
+    xaxis_title="Project Horizon (Years)",
+    yaxis_title="Forecasted Cost, Cₜ (RM)",
+    height=460,
 )
-ROA_ceiling_val = C0 * (1 + alpha_roA)
-ax.axhline(
-    y=ROA_ceiling_val,
-    color="green",
-    linestyle="-.",
-    linewidth=2,
-    label=f"ROA Optimized Ceiling: RM {ROA_ceiling_val:,.0f}",
+st.plotly_chart(fig, use_container_width=True)
+
+# --- Strategy Comparison Table ---
+st.subheader("Contingency Strategy Comparison")
+comp_df = pd.DataFrame(
+    [
+        {
+            "Strategy": f"Static Flat Buffer ({alpha*100:.1f}%)",
+            "Threshold / Ceiling": f"RM {c_ceiling:,.0f}",
+            "Reserve Amount": f"RM {reserve_static:,.0f}",
+            "Analytical Burst Prob. [0, T]": f"{p_first_passage*100:.1f}%",
+            "MC Burst Prob. [0, T]": f"{mc_first_passage*100:.1f}%",
+            "Deployment Style": "Fixed upfront/nominal ceiling; rigid breach trigger",
+        },
+        {
+            "Strategy": f"ROA Scaled Benchmark ({alpha_roa_scaled*100:.1f}%)",
+            "Threshold / Ceiling": f"RM {c_star_scaled:,.0f}",
+            "Reserve Amount": f"RM {reserve_roa_scaled:,.0f}",
+            "Analytical Burst Prob. [0, T]": "— (Trigger benchmark)",
+            "MC Burst Prob. [0, T]": "—",
+            "Deployment Style": "Volatility-scaled threshold; intended for staged tranches",
+        },
+        {
+            "Strategy": f"Perpetual Dixit–Pindyck Upper Bound ({alpha_roa_unscaled*100:.1f}%)",
+            "Threshold / Ceiling": f"RM {c_star_unscaled:,.0f}",
+            "Reserve Amount": f"RM {max(c_star_unscaled - c0, 0):,.0f}",
+            "Analytical Burst Prob. [0, T]": "— (Infinite-horizon bound)",
+            "MC Burst Prob. [0, T]": "—",
+            "Deployment Style": "Conservative perpetual benchmark (no finite-T decay)",
+        },
+    ]
 )
+st.dataframe(comp_df, use_container_width=True, hide_index=True)
 
-ax.set_title(
-    "Monte Carlo Simulation of Sewerage Infrastructure Cost Diffusion",
-    fontsize=12,
-    weight="bold",
+st.info(
+    "Note: This tool models Estimate at Completion (EAC) paths and analytical/Monte Carlo risk metrics "
+    "for research and scenario exploration; it does not model debt covenants, contractor cash-flow schedules, "
+    "or statutory handover outcomes."
 )
-ax.set_xlabel("Project Horizon (Years)")
-ax.set_ylabel("Realized Cumulative Cost ($C_t$ in RM)")
-ax.legend(loc="upper left")
-ax.grid(True, linestyle=":", alpha=0.6)
-
-st.pyplot(fig)
-
-# --- Explanation Panel ---
-with st.expander("💡 How to Interpret This Simulation for IWK & CADCS Workflows"):
-  st.markdown(f"""
-    * **Budget Burst Probability ({p_burst*100:.1f}%):** This represents the exact mathematical likelihood that your subterranean works will breach the traditional static ceiling before project handover. If this number is high, flat 10% contingency buffers will fail.
-    * **ROA Optimized Markup ({alpha_roA*100:.1f}%):** Rather than guessing, Real Options Analysis suggests pricing the reserve at **{alpha_roA*100:.1f}%** (or **RM {C0*alpha_roA:,.2f}**). This accounts for subterranean shock volatility ($\sigma = {sigma}$) such as deep trenching anomalies and unmapped utility clashes.
-    * **Deployment:** You can run this app locally by saving it as `app.py` and running `streamlit run app.py` in your terminal, or deploy it instantly for free on Streamlit Community Cloud.
-    """)
-# --- NEW: User Guide & Parameter Definitions Panel ---
-with st.expander(
-    "📖 Parameter Definitions, Units & Engineering Rationale (Click to Expand)"
-):
-  st.markdown("""
-    This guide explains the parameters controlled via the sidebar sliders to help municipal planners and engineers interpret the simulation:
-
-    * **Baseline CapEx ($C_0$)**
-      * **Unit:** Malaysian Ringgit (RM)
-      * **Rationale:** Represents the upfront baseline capital expenditure for a mid-scale municipal sewerage infrastructure project (gravity sewers, manholes, or local STP) approved under the CADCS framework.
-    
-    * **Traditional Contingency Markup ($\alpha$)**
-      * **Unit:** Decimal ratio (`0.10` = 10%)
-      * **Rationale:** Matches the legacy industry-standard flat contingency rule traditionally added to civil engineering Bills of Quantities (BQ). Used to benchmark the risk of a budget burst.
-    
-    * **Project Completion Horizon ($T$)**
-      * **Unit:** Years (`1.50` = 18 months)
-      * **Rationale:** Reflects the typical construction and commissioning timeline from initial groundbreaking to final regulatory handover to Indah Water Konsortium (IWK).
-    
-    * **Operational Cost Drift ($\mu$)**
-      * **Unit:** Annualized rate (`0.05` = 5%/year)
-      * **Rationale:** Captures standard baseline cost creep over time driven by macroeconomic material inflation, daily labor burn rates, and project overheads.
-    
-    * **Subterranean Volatility ($\sigma$)**
-      * **Unit:** Annualized volatility coefficient (`0.20` = 20%)
-      * **Rationale:** Quantifies severe, unpredictable geological risks unique to underground utility work—such as unmapped utility clashes, high groundwater tables, and hard rock anomalies during deep trenching.
-    
-    * **Risk-Free Rate ($r$)**
-      * **Unit:** Annualized percentage rate (`0.04` = 4%)
-      * **Rationale:** Benchmarked against national municipal bond yields, serving as the discount rate foundation for the Real Options Analysis (ROA) option-pricing engine.
-    
-    * **Service Yield / Cash-Flow Rate ($\delta$)**
-      * **Unit:** Annualized percentage rate (`0.02` = 2%)
-      * **Rationale:** Represents the rate at which the completed infrastructure asset begins generating operational service utility once connected to the national municipal grid.
-    """)
-
